@@ -9,8 +9,19 @@ public sealed class StockLot
     public required string Tone { get; init; }
     public required string Caliber { get; init; }
     public required string Location { get; init; }
-    public int TotalBoxes { get; init; }
+    public int TotalBoxes { get; set; }
     public int AvailableBoxes { get; set; }
+    public int? OpeningBoxes { get; set; }
+    public DateTimeOffset? CreatedAt { get; init; }
+}
+
+public sealed class StockReceipt
+{
+    public Guid Id { get; init; }
+    public Guid LotId { get; init; }
+    public int Boxes { get; init; }
+    public required string Reference { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
 }
 
 public sealed class Reservation
@@ -21,6 +32,7 @@ public sealed class Reservation
     public int Boxes { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset? CollectedAt { get; set; }
+    public DateTimeOffset? CancelledAt { get; set; }
 }
 
 public sealed class OutboxMessage

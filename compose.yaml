@@ -40,11 +40,25 @@ services:
       target: api
     environment:
       <<: *stock-env
+      StockAccess__Enabled: "${STOCK_ACCESS_ENABLED:-false}"
+      StockAccess__AllowHttp: "${STOCK_ACCESS_ALLOW_HTTP:-false}"
+      StockAccess__OperatorPassword: "${STOCK_OPERATOR_PASSWORD:-}"
+      StockAccess__PickerPassword: "${STOCK_PICKER_PASSWORD:-}"
+      StockAccess__TrustedProxy: "${STOCK_TRUSTED_PROXY:-}"
+      StockAccess__KeyPath: /app/keyring
+    volumes:
+      - session-keys:/app/keyring
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"
     depends_on:
       sql:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "dotnet", "LoteCerto.Api.dll", "--check-live"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+      start_period: 15s
 
   worker:
     build:
@@ -54,7 +68,7 @@ services:
       <<: *stock-env
       RabbitMq__Uri: "amqp://lotecerto:${RABBIT_PASSWORD:-lotecerto-local}@rabbit:5672/"
     depends_on:
-      sql:
+      api:
         condition: service_healthy
       rabbit:
         condition: service_healthy
@@ -62,3 +76,4 @@ services:
 volumes:
   sql-data:
   rabbit-data:
+  session-keys:

@@ -19,7 +19,63 @@ jobs:
       - run: docker compose config --quiet
       - run: docker compose up -d --build
       - run: python3 -m unittest discover -s tests/e2e -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tests/browser/package-lock.json
+      - run: npm ci --prefix tests/browser
+      - run: npx --prefix tests/browser playwright install --with-deps chromium
+      - name: Testar autenticação, perfis e proteção CSRF
+        env:
+          STOCK_ACCESS_ENABLED: "true"
+          STOCK_ACCESS_ALLOW_HTTP: "true"
+          STOCK_OPERATOR_PASSWORD: test-only-estoque-2026
+          STOCK_PICKER_PASSWORD: test-only-expedicao-2026
+        run: |
+          docker compose up -d --no-deps --force-recreate api
+          python3 -m unittest discover -s tests/access -v
+          node --test tests/browser/server.cjs
       - if: failure()
         run: docker compose logs --no-color
       - if: always()
         run: docker compose down -v
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tests/browser/package-lock.json
+      - run: npm ci --prefix tests/browser
+      - run: npx --prefix tests/browser playwright install --with-deps chromium
+      - name: Testar a demonstração estática
+        run: |
+          python3 demo/build.py
+          python3 -m http.server 18090 --bind 127.0.0.1 --directory dist-demo &
+          trap 'kill "$!"' EXIT
+          curl --silent --fail --retry 10 --retry-connrefused http://127.0.0.1:18090/ > /dev/null
+          npm --prefix tests/browser test
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: dist-demo
+  publish-demo:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [test, browser]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: lotecerto-pages
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: Publicar demonstração
+        id: publish
+        uses: actions/deploy-pages@v4

@@ -11,6 +11,7 @@ RUN dotnet publish src/LoteCerto.Api -c Release --no-restore -o /publish/api && 
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
 WORKDIR /app
+RUN mkdir -p /app/keyring && chown "$APP_UID" /app/keyring
 USER $APP_UID
 
 FROM base AS api

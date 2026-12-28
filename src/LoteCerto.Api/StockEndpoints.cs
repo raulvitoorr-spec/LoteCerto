@@ -7,17 +7,64 @@ internal static class StockEndpoints
     public static void MapStockEndpoints(this WebApplication app)
     {
         var api = app.MapGroup("/api");
+        api.RequireAuthorization("read");
         api.MapGet("/lots", ListLots).WithTags("Lotes");
+        api.MapGet("/lots/{id:guid}", async Task<IResult> (Guid id, StockDb db, CancellationToken ct) =>
+            await db.Lots.AsNoTracking().SingleOrDefaultAsync(lot => lot.Id == id, ct) is { } lot
+                ? Results.Ok(lot)
+                : Problem(404, "Lote não encontrado.")).WithTags("Lotes");
+        api.MapPost("/lots", CreateLot).RequireAuthorization("stock").RequireRateLimiting("writes").WithTags("Lotes")
+            .Produces<StockLot>(201).ProducesProblem(400).ProducesProblem(409);
+        api.MapStockMovements();
         api.MapGet("/summary", GetSummary).WithTags("Operação");
         api.MapGet("/reservations", ListReservations).WithTags("Reservas");
         api.MapGet("/reservations/{id:guid}", GetReservation).WithTags("Reservas");
         api.MapPost("/reservations", Reserve)
-            .RequireRateLimiting("writes").WithTags("Reservas")
+            .RequireAuthorization("stock").RequireRateLimiting("writes").WithTags("Reservas")
             .Produces<Reservation>(201).Produces<Reservation>(200)
             .ProducesProblem(400).ProducesProblem(404).ProducesProblem(409);
         api.MapPost("/reservations/{id:guid}/collect", Collect)
-            .RequireRateLimiting("writes").WithTags("Reservas")
+            .RequireAuthorization("picking").RequireRateLimiting("writes").WithTags("Reservas")
             .Produces(204).ProducesProblem(404).ProducesProblem(409);
+        api.MapPost("/reservations/{id:guid}/cancel", Cancel)
+            .RequireAuthorization("stock").RequireRateLimiting("writes").WithTags("Reservas")
+            .Produces(204).ProducesProblem(404).ProducesProblem(409);
+    }
+
+    private static async Task<IResult> CreateLot(CreateLotRequest request, StockDb db, TimeProvider clock, CancellationToken ct)
+    {
+        var sku = request.Sku?.Trim().ToUpperInvariant();
+        var product = request.Product?.Trim();
+        var batch = request.Batch?.Trim().ToUpperInvariant();
+        var tone = request.Tone?.Trim().ToUpperInvariant();
+        var caliber = request.Caliber?.Trim().ToUpperInvariant();
+        var location = request.Location?.Trim();
+        if (sku is null or { Length: < 1 or > 32 } ||
+            product is null or { Length: < 1 or > 100 } ||
+            batch is null or { Length: < 1 or > 32 } ||
+            tone is null or { Length: < 1 or > 16 } ||
+            caliber is null or { Length: < 1 or > 16 } ||
+            location is null or { Length: < 1 or > 32 } || request.Boxes < 1)
+            return Problem(400, "Preencha a identificação, o endereço e a quantidade do lote.");
+
+        var lot = new StockLot
+        {
+            Id = Guid.NewGuid(), Sku = sku, Product = product, Batch = batch, Tone = tone,
+            Caliber = caliber, Location = location, TotalBoxes = request.Boxes, AvailableBoxes = request.Boxes,
+            OpeningBoxes = request.Boxes,
+            CreatedAt = clock.GetUtcNow()
+        };
+        db.Add(lot);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException error) when (StockDb.IsDuplicate(error))
+        {
+            return Problem(409, "Já existe um lote com essa referência e esse número.");
+        }
+
+        return Results.Created($"/api/lots/{lot.Id}", lot);
     }
 
     private static async Task<IResult> ListLots(string? sku, string? tone, string? caliber, string? batch,
@@ -49,8 +96,10 @@ internal static class StockEndpoints
         var available = await db.Lots.SumAsync(lot => (long)lot.AvailableBoxes, ct);
         var pending = await db.Outbox.CountAsync(x => x.PublishedAt == null, ct);
         var picking = await db.PickingTasks.CountAsync(task =>
-            db.Reservations.Any(r => r.Id == task.Id && r.CollectedAt == null), ct);
-        return Results.Ok(new { lots, available, pending, picking });
+            db.Reservations.Any(r => r.Id == task.Id && r.CollectedAt == null && r.CancelledAt == null), ct);
+        var queued = await db.Reservations.CountAsync(r => r.CollectedAt == null && r.CancelledAt == null &&
+            !db.PickingTasks.Any(task => task.Id == r.Id), ct);
+        return Results.Ok(new { lots, available, pending, picking, queued });
     }
 
     private static IQueryable<ReservationView> Views(StockDb db) =>
@@ -67,12 +116,26 @@ internal static class StockEndpoints
             Boxes = reservation.Boxes,
             Location = task == null ? null : task.Location,
             CreatedAt = reservation.CreatedAt,
-            Status = reservation.CollectedAt != null ? "collected" : task != null ? "ready" : "queued"
+            Status = reservation.CancelledAt != null ? "cancelled"
+                : reservation.CollectedAt != null ? "collected" : task != null ? "ready" : "queued"
         };
 
-    private static async Task<IResult> ListReservations(StockDb db, CancellationToken ct) =>
-        Results.Ok(await Views(db).OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
-            .Take(30).ToListAsync(ct));
+    private static async Task<IResult> ListReservations(string? orderNumber, string? status, int? page,
+        StockDb db, CancellationToken ct)
+    {
+        if (orderNumber?.Length > 40 || page is < 1 or > 10000 ||
+            status is not (null or "" or "queued" or "ready" or "collected" or "cancelled"))
+            return Problem(400, "Filtro ou página inválida.");
+
+        var query = Views(db);
+        if (!string.IsNullOrWhiteSpace(orderNumber))
+            query = query.Where(x => x.OrderNumber == Normalize(orderNumber));
+        if (!string.IsNullOrWhiteSpace(status))
+            query = query.Where(x => x.Status == status);
+        var reservations = await query.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
+            .Skip(((page ?? 1) - 1) * 30).Take(30).ToListAsync(ct);
+        return Results.Ok(reservations);
+    }
 
     private static async Task<IResult> GetReservation(Guid id, StockDb db, CancellationToken ct) =>
         await Views(db).SingleOrDefaultAsync(x => x.Id == id, ct) is { } view
@@ -102,7 +165,8 @@ internal static class StockEndpoints
     {
         var now = clock.GetUtcNow();
         var updated = await db.Reservations
-            .Where(r => r.Id == id && r.CollectedAt == null && db.PickingTasks.Any(task => task.Id == id))
+            .Where(r => r.Id == id && r.CollectedAt == null && r.CancelledAt == null &&
+                db.PickingTasks.Any(task => task.Id == id))
             .ExecuteUpdateAsync(set => set.SetProperty(r => r.CollectedAt, now), ct);
 
         if (updated == 1)
@@ -114,10 +178,41 @@ internal static class StockEndpoints
 
         return reservation.CollectedAt is not null
             ? Results.NoContent()
-            : Problem(409, "A expedição ainda não recebeu a tarefa de separação.");
+            : Problem(409, reservation.CancelledAt != null
+                ? "Uma reserva cancelada não pode ser separada."
+                : "A expedição ainda não recebeu a tarefa de separação.");
+    }
+
+    private static async Task<IResult> Cancel(Guid id, StockDb db, TimeProvider clock, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var now = clock.GetUtcNow();
+        var updated = await db.Reservations
+            .Where(r => r.Id == id && r.CollectedAt == null && r.CancelledAt == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.CancelledAt, now), ct);
+
+        var reservation = await db.Reservations.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct);
+        if (reservation is null)
+            return Problem(404, "Reserva não encontrada.");
+        if (updated == 0)
+            return reservation.CancelledAt is not null
+                ? Results.NoContent()
+                : Problem(409, "Uma reserva já separada não pode ser cancelada.");
+
+        var restored = await db.Lots.Where(lot => lot.Id == reservation.LotId)
+            .ExecuteUpdateAsync(set => set.SetProperty(lot => lot.AvailableBoxes,
+                lot => lot.AvailableBoxes + reservation.Boxes), ct);
+        if (restored != 1)
+            throw new InvalidOperationException("O lote associado à reserva não foi encontrado.");
+
+        await transaction.CommitAsync(ct);
+        return Results.NoContent();
     }
 
     private static IResult Problem(int status, string title) => Results.Problem(statusCode: status, title: title);
+
+    private sealed record CreateLotRequest(string? Sku, string? Product, string? Batch, string? Tone,
+        string? Caliber, string? Location, int Boxes);
 
     private sealed record ReservationView
     {

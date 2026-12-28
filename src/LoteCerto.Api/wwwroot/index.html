@@ -5,23 +5,40 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#252b26">
   <title>LoteCerto · Estoque e expedição</title>
-  <link rel="stylesheet" href="/styles.css">
-  <script src="/dashboard.js" defer></script>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./dashboard.js" defer></script>
 </head>
 <body>
   <header class="top">
     <div class="shell top-inner">
-      <a class="brand" href="/" aria-label="LoteCerto, início"><span class="mark" aria-hidden="true"></span>LoteCerto</a>
-      <nav aria-label="Navegação"><a href="#lotes">Lotes</a><a href="#expedicao">Expedição</a><a href="/swagger/">API ↗</a></nav>
+      <a class="brand" href="./" aria-label="LoteCerto, início"><span class="mark" aria-hidden="true"></span>LoteCerto</a>
+      <nav aria-label="Navegação"><a href="#lotes">Lotes</a><a href="#expedicao">Expedição</a><a id="api-link" href="/swagger/">API ↗</a><button id="logout" type="button" class="nav-button" hidden>Sair</button></nav>
     </div>
   </header>
-  <main class="shell">
+  <section class="shell" id="login-panel" hidden>
+    <div class="panel login">
+      <h1>Entrar no LoteCerto</h1>
+      <form id="login-form">
+        <label>Usuário<input name="account" autocomplete="username" required maxlength="30"></label>
+        <label>Senha<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+        <p id="login-error" role="alert" hidden></p>
+        <button class="primary">Entrar</button>
+      </form>
+    </div>
+  </section>
+  <p id="start-error" class="shell operation error" role="alert" hidden></p>
+  <main class="shell" id="workspace" hidden>
     <section class="intro">
       <div>
         <h1>Estoque cerâmico</h1>
         <p>Encontre o lote compatível com o pedido e acompanhe a separação.</p>
       </div>
-      <span class="demo"><i aria-hidden="true"></i> Dados de demonstração</span>
+      <span class="demo" id="environment-label"><i aria-hidden="true"></i> Ambiente local</span>
+    </section>
+    <section id="demo-controls" class="demo-controls" hidden aria-label="Configurações da demonstração">
+      <p>Seus dados ficam neste navegador. A expedição assíncrona é simulada.</p>
+      <div><button class="secondary" id="pause-broker">Pausar expedição</button>
+      <button class="secondary" id="reset-demo">Restaurar dados iniciais</button></div>
     </section>
     <section class="metrics" aria-label="Indicadores da operação">
       <div><span>Lotes cadastrados</span><strong id="metric-lots">—</strong></div>
@@ -31,11 +48,15 @@
     </section>
 
     <section class="panel" id="lotes">
-      <div class="section-head"><div><h2>Lotes de revestimento</h2><p>Consulte a etiqueta da caixa para conferir a tonalidade e o calibre.</p></div></div>
+      <div class="section-head"><div><h2>Lotes de revestimento</h2><p>Consulte a etiqueta da caixa para conferir a tonalidade e o calibre.</p></div>
+        <button class="primary" id="create-lot" type="button">Novo lote</button>
+      </div>
+      <p class="operation" id="stock-note" role="status" hidden></p>
       <form id="filters" class="filters">
         <label>Referência<input name="sku" placeholder="URB-9090" maxlength="32"></label>
         <label>Tonalidade<input name="tone" placeholder="T02" maxlength="16"></label>
         <label>Calibre<input name="caliber" placeholder="C04" maxlength="16"></label>
+        <label>Lote<input name="batch" placeholder="LT-26041" maxlength="32"></label>
         <button class="primary" type="submit">Buscar lotes</button>
         <button class="secondary" type="reset">Limpar</button>
       </form>
@@ -49,9 +70,19 @@
     </section>
 
     <section class="panel" id="expedicao">
-      <div class="section-head"><div><h2>Expedição</h2><p>Últimas 30 reservas e andamento da separação.</p></div>
+      <div class="section-head"><div><h2>Expedição</h2><p>Consulte reservas por número de pedido ou fase da separação.</p></div>
         <button class="secondary" id="refresh">Atualizar</button>
       </div>
+      <form id="picking-filters" class="filters picking-filters">
+        <label>Buscar pedido<input name="orderNumber" placeholder="OBRA-142" maxlength="40"></label>
+        <label>Status<select name="status">
+          <option value="">Todos os status</option><option value="queued">Aguardando envio</option>
+          <option value="ready">A separar</option><option value="collected">Separado</option>
+          <option value="cancelled">Cancelada</option>
+        </select></label>
+        <button class="secondary" type="submit">Filtrar pedidos</button>
+        <button class="secondary" type="reset">Limpar filtros</button>
+      </form>
       <p class="operation" id="operation" role="status" hidden></p>
       <div class="table-wrap">
         <table>
@@ -59,9 +90,59 @@
           <tbody id="picking"><tr><td colspan="6">Carregando…</td></tr></tbody>
         </table>
       </div>
+      <div class="pager" id="picking-pager" hidden><button id="picking-previous" class="secondary">Anterior</button>
+        <span id="picking-page"></span><button id="picking-next" class="secondary">Próxima</button></div>
     </section>
     <footer>Projeto de portfólio · ASP.NET Core, SQL Server e RabbitMQ</footer>
   </main>
+
+  <dialog id="new-lot">
+    <form id="lot-form">
+      <div class="dialog-head"><h2>Cadastrar lote</h2><button class="secondary" type="button" data-close aria-label="Fechar">×</button></div>
+      <div class="fields">
+        <label class="wide">Produto<input name="product" required maxlength="100" placeholder="Basalto acetinado 60 × 60"></label>
+        <label>Referência<input name="sku" required maxlength="32" placeholder="BAS-6060"></label>
+        <label>Número do lote<input name="batch" required maxlength="32" placeholder="LT-26080"></label>
+        <label>Tonalidade<input name="tone" required maxlength="16" placeholder="T01"></label>
+        <label>Calibre<input name="caliber" required maxlength="16" placeholder="C03"></label>
+        <label>Endereço no depósito<input name="location" required maxlength="32" placeholder="B · 02 · 04"></label>
+        <label>Caixas iniciais<input name="boxes" type="number" required min="1" max="2147483647" value="12"></label>
+      </div>
+      <p class="form-error" role="alert" hidden></p>
+      <button class="primary" type="submit">Salvar lote</button>
+    </form>
+  </dialog>
+
+  <dialog id="receive">
+    <form id="receive-form">
+      <div class="dialog-head"><h2>Registrar entrada</h2><button class="secondary" type="button" data-close aria-label="Fechar">×</button></div>
+      <p id="receive-info"></p>
+      <label>Documento de entrada<input name="reference" required maxlength="40" placeholder="NF-1284"></label>
+      <label>Caixas recebidas<input name="boxes" type="number" required min="1" max="2147483647" value="1"></label>
+      <p class="form-error" role="alert" hidden></p>
+      <button class="primary" type="submit">Confirmar entrada</button>
+    </form>
+  </dialog>
+
+  <dialog id="history">
+    <div class="dialog-head"><h2>Histórico do lote</h2><button class="secondary" type="button" data-close aria-label="Fechar">×</button></div>
+    <p id="history-info"></p>
+    <div class="table-wrap">
+      <table><thead><tr><th>Movimento</th><th>Referência</th><th>Caixas</th><th>Data</th></tr></thead>
+      <tbody id="history-rows"></tbody></table>
+    </div>
+  </dialog>
+
+  <dialog id="confirmation">
+    <form method="dialog">
+      <h2 id="confirmation-title"></h2>
+      <p id="confirmation-note"></p>
+      <div class="dialog-actions">
+        <button class="secondary" value="no" autofocus>Voltar</button>
+        <button class="primary" value="yes" id="confirmation-yes">Confirmar</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="reserve">
     <form id="reserve-form">

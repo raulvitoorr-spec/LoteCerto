@@ -9,6 +9,7 @@ public sealed class StockDb(DbContextOptions<StockDb> options) : DbContext(optio
     public DbSet<Reservation> Reservations => Set<Reservation>();
     public DbSet<OutboxMessage> Outbox => Set<OutboxMessage>();
     public DbSet<PickingTask> PickingTasks => Set<PickingTask>();
+    public DbSet<StockReceipt> Receipts => Set<StockReceipt>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -47,6 +48,14 @@ public sealed class StockDb(DbContextOptions<StockDb> options) : DbContext(optio
             task.Property(x => x.Id).ValueGeneratedNever();
             task.Property(x => x.Location).HasMaxLength(32);
             task.HasOne<Reservation>().WithOne().HasForeignKey<PickingTask>(x => x.Id);
+        });
+        model.Entity<StockReceipt>(receipt =>
+        {
+            receipt.ToTable("Receipts", table => table.HasCheckConstraint("CK_Receipts_Boxes", "[Boxes] > 0"));
+            receipt.Property(x => x.Id).ValueGeneratedNever();
+            receipt.Property(x => x.Reference).HasMaxLength(40);
+            receipt.HasOne<StockLot>().WithMany().HasForeignKey(x => x.LotId);
+            receipt.HasIndex(x => new { x.LotId, x.CreatedAt });
         });
     }
 

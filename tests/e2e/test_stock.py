@@ -104,6 +104,10 @@ class StockE2E(unittest.TestCase):
         status, rows = call("/api/reservations")
         self.assertEqual(200, status, rows)
         self.assertIn(key, [row["id"] for row in rows if row["status"] == "collected"])
+        status, filtered = call("/api/reservations?orderNumber=obra-142&status=collected")
+        self.assertEqual(200, status, filtered)
+        self.assertIn(key, [row["id"] for row in filtered])
+        self.assertTrue(all(row["status"] == "collected" for row in filtered))
         self.assertEqual(lot["availableBoxes"] - 2, self.lot(lot["batch"])["availableBoxes"])
 
     def test_03_same_key_under_concurrency_only_reserves_once(self):
@@ -174,3 +178,61 @@ class StockE2E(unittest.TestCase):
             "payload_encoding": "string",
         })["routed"])
         eventually(lambda: management(dead).get("messages_ready", 0) > count_before, timeout=45)
+
+    def create_lot(self):
+        data = {
+            "sku": "E2E-6060", "batch": "LT-" + uuid4().hex[:8], "product": "Basalto 60 × 60",
+            "tone": "T01", "caliber": "C01", "location": "D-02-01", "boxes": 10,
+        }
+        status, lot = call("/api/lots", "POST", data)
+        self.assertEqual(201, status, lot)
+        self.assertEqual(409, call("/api/lots", "POST", data)[0])
+        self.assertEqual(lot, call(f"/api/lots/{lot['id']}")[1])
+        return lot
+
+    def test_08_receipt_and_cancellation_preserve_stock_and_history(self):
+        lot = self.create_lot()
+        lot_path = f"/api/lots/{lot['id']}"
+        receipt = {"reference": "NF-E2E", "boxes": 5}
+        receipt_key = str(uuid4())
+        self.assertEqual(201, call(lot_path + "/receipts", "POST", receipt, receipt_key)[0])
+        self.assertEqual(200, call(lot_path + "/receipts", "POST", receipt, receipt_key)[0])
+        self.assertEqual(409, call(lot_path + "/receipts", "POST", {**receipt, "boxes": 6}, receipt_key)[0])
+        key = str(uuid4())
+        self.assertEqual(201, self.reserve(lot, 3, key)[0])
+        self.assertEqual(12, call(lot_path)[1]["availableBoxes"])
+        eventually(lambda: self.state(key, "ready"))
+        barrier = threading.Barrier(2)
+
+        def cancel():
+            barrier.wait(timeout=10)
+            return call(f"/api/reservations/{key}/cancel", "POST")[0]
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: cancel(), range(2)))
+        self.assertEqual([204, 204], results)
+        self.assertEqual(409, call(f"/api/reservations/{key}/collect", "POST")[0])
+        self.assertTrue(self.state(key, "cancelled"))
+        self.assertEqual(15, call(lot_path)[1]["availableBoxes"])
+        status, history = call(lot_path + "/history")
+        self.assertEqual(200, status, history)
+        self.assertEqual(10, history["openingBoxes"])
+        self.assertEqual([("cancelled", 3), ("reserved", -3), ("receipt", 5)],
+                         [(step["kind"], step["boxes"]) for step in history["movements"]])
+
+    def test_09_collection_and_cancellation_cannot_both_win(self):
+        lot = self.create_lot()
+        key = str(uuid4())
+        self.assertEqual(201, self.reserve(lot, 4, key)[0])
+        eventually(lambda: self.state(key, "ready"))
+        barrier = threading.Barrier(2)
+
+        def change(action):
+            barrier.wait(timeout=10)
+            return call(f"/api/reservations/{key}/{action}", "POST")[0]
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            collect, cancel = pool.map(change, ("collect", "cancel"))
+        self.assertEqual([204, 409], sorted([collect, cancel]))
+        self.assertTrue(self.state(key, "collected" if collect == 204 else "cancelled"))
+        self.assertEqual(6 if collect == 204 else 10, call(f"/api/lots/{lot['id']}")[1]["availableBoxes"])

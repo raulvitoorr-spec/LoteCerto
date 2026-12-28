@@ -1,100 +1,120 @@
 # LoteCerto
 
-**Reserva de revestimentos por lote, tonalidade e calibre, com separação assíncrona.**
+**Estoque e expedição de revestimentos cerâmicos por referência, lote, tonalidade e calibre.**
 
-Um pedido de reposição de obra chega com a etiqueta da caixa em mãos. No depósito, a mesma referência pode ter várias combinações de tonalidade e calibre. O LoteCerto permite localizar a combinação pedida, comprometer caixas de um único lote e informar a expedição onde separar o material.
+Quando uma obra precisa de reposição, a mesma referência pode ter diferenças de tonalidade ou calibre. O LoteCerto localiza a combinação informada na etiqueta, reserva caixas de um único lote e informa à expedição o endereço de separação.
+
+[**Abrir a demonstração pública**](https://raulvitoorr-spec.github.io/LoteCerto/)
+
+A demonstração abre sem login ou instalação. Cada visitante tem um estoque fictício e isolado, salvo no próprio navegador com IndexedDB. O painel é o mesmo da stack Docker. No link público, a expedição é simulada e pode ser pausada para experimentar o efeito de um atraso. A versão Docker roda a API ASP.NET Core, o SQL Server e o RabbitMQ reais.
 
 ![Painel do LoteCerto](docs/painel.png)
 
-## Rode em poucos minutos
+## O que experimentar
 
-Requisitos de demonstração: Docker com Compose v2, containers Linux e arquitetura x86-64 para a imagem do SQL Server. O primeiro build baixa as imagens e os pacotes.
+1. Abra **Novo lote** e cadastre uma referência, tonalidade, calibre, endereço e quantidade inicial.
+2. Use **Entrada** para registrar uma reposição com o número do documento. Consulte **Histórico** para conferir o saldo inicial e os movimentos.
+3. Pesquise `URB-9090`, tonalidade `T02` e calibre `C04`. Reserve duas caixas do lote `LT-26041` para `OBRA-142`.
+4. Na **Expedição**, pesquise `OBRA-142` e confirme a separação. O saldo foi debitado quando a reserva foi registrada.
+5. Faça outra reserva e cancele antes da separação. O saldo retorna ao mesmo lote. Cancelamentos repetidos devolvem as caixas uma vez.
+6. No link público, pause a expedição, registre a reserva e observe a fila. Retome a expedição para liberar a tarefa. Use **Restaurar dados iniciais** para recomeçar a demo no seu navegador.
+
+## Versão Docker
+
+Requisitos: Docker Compose v2, containers Linux e arquitetura x86-64 para o SQL Server. O primeiro build baixa as imagens e os pacotes.
 
 ```bash
 docker compose up -d --build
-docker compose logs -f api worker
 ```
 
-| Serviço | Acesso local |
+| Serviço | Endereço local |
 | --- | --- |
-| Painel de estoque e expedição | [http://localhost:8080](http://localhost:8080) |
-| Swagger UI e OpenAPI | [http://localhost:8080/swagger/](http://localhost:8080/swagger/) |
-| Verificação de disponibilidade do SQL | [http://localhost:8080/health/ready](http://localhost:8080/health/ready) |
-| RabbitMQ Management | [http://localhost:15672](http://localhost:15672), usuário `lotecerto`, senha `lotecerto-local` |
+| Painel | [localhost:8080](http://localhost:8080) |
+| Swagger UI | [localhost:8080/swagger/](http://localhost:8080/swagger/) |
+| Prontidão do banco | [localhost:8080/health/ready](http://localhost:8080/health/ready) |
+| RabbitMQ Management | [localhost:15672](http://localhost:15672), usuário `lotecerto`, senha local `lotecerto-local` |
 
-O projeto cria o banco e aplica as migrações ao iniciar a API. A migração inicial carrega cinco lotes fictícios para a demonstração. Os acessos publicados pelo Compose são restritos a loopback. O arquivo `.env.example` mostra como alterar portas e credenciais.
+A API aplica as migrações e instala os dados fictícios na criação do banco. O worker espera a API iniciar e reconecta ao broker depois de uma queda. Para simular a queda real, rode `docker compose stop rabbit`, registre uma reserva e observe os eventos pendentes. Rode `docker compose start rabbit` e acompanhe a expedição.
 
-1. Pesquise a referência `URB-9090`, tonalidade `T02` e calibre `C04`. O painel deve mostrar o lote `LT-26041` e o endereço de depósito.
-2. Reserve duas caixas para `OBRA-142`. A reserva começa aguardando a tarefa da expedição.
-3. Quando o worker processar o evento, confirme a separação no painel. O saldo já foi debitado na etapa 2.
-4. Para simular a queda do broker, rode `docker compose stop rabbit`, registre outra reserva e observe o contador **Eventos a publicar**. Rode `docker compose start rabbit` e acompanhe a reserva mudar para **A separar**.
+`docker compose down` encerra os containers e preserva os volumes. `docker compose down -v` apaga os dados e as chaves da stack selecionada.
 
-Use `docker compose down` para parar o ambiente preservando os volumes. Para apagar os dados de demonstração, use `docker compose down -v`.
+### Piloto com acesso restrito
+
+Copie `.env.example` para `.env`, altere as credenciais locais do SQL Server e do RabbitMQ e defina as opções de acesso antes de iniciar os containers.
+
+| Configuração | Valor |
+| --- | --- |
+| `STOCK_ACCESS_ENABLED` | `true` |
+| `STOCK_OPERATOR_PASSWORD` | Senha do perfil `estoque`, 12 a 128 caracteres |
+| `STOCK_PICKER_PASSWORD` | Senha diferente para o perfil `expedicao`, 12 a 128 caracteres |
+| `STOCK_ACCESS_ALLOW_HTTP` | `true` somente para laboratório em loopback |
+| `STOCK_TRUSTED_PROXY` | IP do proxy reverso autorizado a informar HTTPS |
+
+O perfil `estoque` pode cadastrar, receber, reservar, cancelar e confirmar a separação. O perfil `expedicao` consulta os lotes, acompanha reservas e confirma separações. A API usa cookies HTTP-only, proteção antifalsificação em POST e limite de tentativas de login. O volume `session-keys` preserva as chaves de sessão entre recriações da API.
+
+O Compose fornece um ambiente local de demonstração e piloto. Uma implantação empresarial precisa de TLS no proxy, credenciais e volumes administrados, backup e restauração validados, monitoramento e política de acesso adequada à empresa. O modo atual fornece dois perfis configurados, sem cadastro individual ou SSO. O catálogo inicial é fictício. A arquitetura usa um banco e um nó RabbitMQ. Integração com ERP e alta disponibilidade dependem da infraestrutura de destino.
 
 ## Arquitetura
 
 ```mermaid
 flowchart LR
-    UI["Painel e Swagger"] --> API["ASP.NET Core API"]
-    API -->|"Debita, reserva e grava evento"| SQL[("SQL Server")]
+    UI["Painel"] --> API["ASP.NET Core API"]
+    API -->|"Estoque, reservas e histórico"| SQL[("SQL Server")]
     SQL -->|"Outbox pendente"| P["Worker · publicador"]
-    P -->|"Publicação persistente com confirmação"| R["RabbitMQ"]
+    P -->|"Mensagens persistentes com confirmação"| R["RabbitMQ"]
     R -->|"Entrega e reentrega"| C["Worker · consumidor"]
-    C -->|"Insere tarefa com ID da reserva"| SQL
-    R -->|"Evento inválido ou limite de entregas"| DLQ["Fila de falhas"]
+    C -->|"Tarefa com ID único da reserva"| SQL
+    R --> DLQ["Fila de falhas"]
 ```
 
-- **Concorrência no estoque.** A API usa um UPDATE condicional com predicado de saldo. O SQL Server decide qual pedido vence a disputa e garante saldo entre zero e o total do lote. Reserva, débito e Outbox compartilham a transação.
-- **Idempotência da API.** O cliente envia um UUID no cabeçalho `Idempotency-Key`. A primeira execução retorna 201 e o replay com os mesmos dados retorna 200. Reusar a chave com outro conteúdo gera 409. Uma chave repetida em requisições simultâneas é protegida pela chave primária e pelo rollback.
-- **Entrega pelo menos uma vez.** O publicador marca o evento como enviado após a confirmação do RabbitMQ. Se o processo cair entre a confirmação e a atualização do SQL, o evento pode ser publicado novamente. O consumidor usa o ID da reserva como chave primária da tarefa e envia ACK depois do commit.
-- **Operação.** Há liveness, readiness do banco, logs com o ID da reserva, indicadores de Outbox e expedição e DLQ para investigação. O worker reabre conexões após falhas. O broker pode ficar indisponível sem tirar a API do ar.
-- **Escopo.** O modelo acompanha estoque, reserva e confirmação da separação. Endereços e catálogo são dados iniciais. Cadastro produtivo de lotes, cancelamento, autenticação, integração com ERP e implantação em nuvem são extensões. A demo usa um banco compartilhado por API e worker, um nó RabbitMQ e credenciais locais.
+- **Disputa por saldo.** O UPDATE condicional do SQL Server impede saldo negativo. Débito, reserva e registro no Outbox compartilham a transação.
+- **Entrada e cancelamento.** O registro de entrada e a atualização do saldo são atômicos. Cancelamento e separação competem pela mesma reserva. Só uma das transições vence. O cancelamento confirma a devolução de saldo na mesma transação.
+- **Idempotência.** Reserva e entrada aceitam `Idempotency-Key`. Sucesso inicial retorna 201, replay idêntico retorna 200 e reaproveitar a chave com outros dados retorna 409. Cancelar ou confirmar novamente uma reserva no mesmo estado é idempotente.
+- **Mensageria.** O worker marca a publicação após a confirmação do RabbitMQ. Uma falha entre a confirmação e a atualização do banco pode causar reenvio. A chave da tarefa permite deduplicação, e o consumidor confirma somente após persistir. Eventos inválidos ou com tentativas esgotadas chegam à DLQ.
+- **Rastreabilidade.** O histórico apresenta o saldo inicial e até 50 movimentos recentes. O saldo de abertura de lotes anteriores à migração é preservado na primeira entrada. O registro da tarefa é mantido mesmo se uma reserva for cancelada após o envio do evento.
 
 ## API
 
 | Método | Rota | Uso |
 | --- | --- | --- |
-| GET | `/api/lots?sku=URB-9090&tone=T02&caliber=C04` | Filtra lotes por referência, tonalidade, calibre e lote. Use `page` para navegar. |
-| POST | `/api/reservations` | Recebe `lotId`, `orderNumber` e `boxes`, com `Idempotency-Key`. |
-| GET | `/api/reservations/{id}` | Consulta a fase `queued`, `ready` ou `collected`. |
-| GET | `/api/reservations` | Lista as 30 reservas mais recentes. |
-| POST | `/api/reservations/{id}/collect` | Confirma a separação após a tarefa ser criada. |
-| GET | `/api/summary` | Resume saldo disponível, pendências e tarefas a separar. |
+| GET | `/api/lots?sku=URB-9090&tone=T02&caliber=C04` | Consulta paginada por referência, tonalidade, calibre e lote |
+| POST | `/api/lots` | Cadastro de lote |
+| GET | `/api/lots/{id}` | Detalhe do lote |
+| POST | `/api/lots/{id}/receipts` | Entrada por documento e quantidade, com chave de idempotência |
+| GET | `/api/lots/{id}/history` | Histórico de movimentação |
+| POST | `/api/reservations` | Reserva de caixas, com chave de idempotência |
+| GET | `/api/reservations?orderNumber=OBRA-142&status=ready` | Consulta paginada de reservas |
+| GET | `/api/reservations/{id}` | Consulta a reserva e sua fase |
+| POST | `/api/reservations/{id}/collect` | Confirma a separação |
+| POST | `/api/reservations/{id}/cancel` | Cancela e devolve o saldo |
+| GET | `/api/summary` | Resume estoque e pendências |
 
-## Testes
+## Validação
 
-Com o SDK .NET 10 ou compatível instalado:
+O [GitHub Actions](https://github.com/raulvitoorr-spec/LoteCerto/actions) compila o código, roda xUnit, testa os fluxos com SQL Server e RabbitMQ reais, verifica autenticação e regras de acesso e roda Playwright no Chromium. A publicação no GitHub Pages depende do sucesso dessas etapas.
 
-```bash
-dotnet test LoteCerto.slnx -c Release
-```
+- **Stack real.** Filtros, cadastro, entrada e replay, histórico, reserva, separação e cancelamento, disputa das últimas caixas, queda do RabbitMQ e DLQ. A suíte de acesso verifica login, rejeição de senha inválida, CSRF, permissões e encerramento da sessão.
+- **Navegador.** Cadastro, entrada, separação, cancelamento, filtros, persistência após recarga, atraso simulado de expedição, concorrência entre abas do mesmo visitante, isolamento entre visitantes e layout móvel. Na stack real, um teste conecta os dois perfis ao painel, reserva com a conta de estoque e confirma a separação com a conta de expedição.
 
-Os testes ponta a ponta precisam de Python 3 e de **uma stack nova com dados descartáveis**. Eles reservam estoque, param o RabbitMQ temporariamente e enviam um evento inválido para verificar a DLQ. Rode com outro nome de projeto e portas livres para preservar a demo.
-
-PowerShell:
+Para executar localmente em uma stack de teste descartável, com SDK .NET, Python 3 e Docker:
 
 ```powershell
+dotnet test LoteCerto.slnx -c Release
 $env:COMPOSE_PROJECT_NAME = "lotecerto-e2e"
 $env:API_PORT = "18080"
 $env:RABBIT_UI_PORT = "15682"
+$env:BASE_URL = "http://127.0.0.1:18080"
 docker compose up -d --build
 python -B -m unittest discover -s tests/e2e -v
 docker compose down -v
 ```
 
-Bash:
+Para executar a demonstração estática localmente:
 
 ```bash
-export COMPOSE_PROJECT_NAME=lotecerto-e2e API_PORT=18080 RABBIT_UI_PORT=15682
-docker compose up -d --build
-python3 -B -m unittest discover -s tests/e2e -v
-docker compose down -v
+python demo/build.py
+python -m http.server 18090 --bind 127.0.0.1 --directory dist-demo
 ```
 
-A suíte verifica filtros, fluxo reserva–separação, idempotência sob concorrência, disputa pelas últimas caixas, recuperação após queda do broker, rejeição de entrada inválida e chegada de mensagem inválida à DLQ. O workflow de GitHub Actions compila, executa os testes unitários e sobe a stack para a suíte de ponta a ponta.
-
-## Referências
-
-- A escolha de API, SQL Server, Docker e pipeline de testes acompanha requisitos de vagas brasileiras de back-end .NET. [Capgemini](https://careers.capgemini.com/job/Barueri-Desenvolvedor%28a%29-Backend-_NET-Pleno-C%2C-_NET/1464340933/), [FCamara](https://fcamara.gupy.io/jobs/12959415), [Softplan, vaga republicada](https://www.netvagas.com.br/empresa/anuncios/a2579823/vaga-pessoa-desenvolvedora-net-senior-remoto-6791/).
-- A versão .NET 10 tem suporte LTS. O worker usa o cliente oficial RabbitMQ. [Microsoft .NET](https://learn.microsoft.com/en-us/dotnet/articles/core/versions/lts-current), [RabbitMQ Publisher Confirms](https://www.rabbitmq.com/tutorials/tutorial-seven-dotnet).
+Em outro terminal, execute `npm ci --prefix tests/browser`, `npx --prefix tests/browser playwright install chromium` e `npm --prefix tests/browser test`.
 

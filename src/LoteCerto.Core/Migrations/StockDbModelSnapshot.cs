@@ -71,6 +71,9 @@ namespace LoteCerto.Core.Migrations
                     b.Property<int>("Boxes")
                         .HasColumnType("int");
 
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateTimeOffset?>("CollectedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -117,10 +120,16 @@ namespace LoteCerto.Core.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("nvarchar(16)");
 
+                    b.Property<DateTimeOffset?>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("Location")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
+
+                    b.Property<int?>("OpeningBoxes")
+                        .HasColumnType("int");
 
                     b.Property<string>("Product")
                         .IsRequired()
@@ -215,6 +224,35 @@ namespace LoteCerto.Core.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LoteCerto.Core.StockReceipt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Boxes")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("LotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LotId", "CreatedAt");
+
+                    b.ToTable("Receipts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Receipts_Boxes", "[Boxes] > 0");
+                        });
+                });
+
             modelBuilder.Entity("LoteCerto.Core.PickingTask", b =>
                 {
                     b.HasOne("LoteCerto.Core.Reservation", null)
@@ -225,6 +263,15 @@ namespace LoteCerto.Core.Migrations
                 });
 
             modelBuilder.Entity("LoteCerto.Core.Reservation", b =>
+                {
+                    b.HasOne("LoteCerto.Core.StockLot", null)
+                        .WithMany()
+                        .HasForeignKey("LotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("LoteCerto.Core.StockReceipt", b =>
                 {
                     b.HasOne("LoteCerto.Core.StockLot", null)
                         .WithMany()

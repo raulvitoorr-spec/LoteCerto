@@ -1,0 +1,6 @@
+{
+  "name": "lotecerto-browser-tests",
+  "private": true,
+  "scripts": { "test": "node --test flow.cjs" },
+  "devDependencies": { "playwright": "1.66.1" }
+}
