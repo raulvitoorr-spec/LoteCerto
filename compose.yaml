@@ -1,5 +1,5 @@
 x-stock-env: &stock-env
-  ConnectionStrings__Stock: "Server=sql,1433;Database=LoteCerto;User Id=sa;Password=${SQL_PASSWORD:-LoteCerto_Local2026!};Encrypt=True;TrustServerCertificate=True;Connect Timeout=5"
+  ConnectionStrings__Stock: "Server=sql,1433;Database=${STOCK_DATABASE:-LoteCerto};User Id=sa;Password=${SQL_PASSWORD:-LoteCerto_Local2026!};Encrypt=True;TrustServerCertificate=True;Connect Timeout=5"
   Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command: "Warning"
 
 services:
@@ -44,6 +44,7 @@ services:
       StockAccess__AllowHttp: "${STOCK_ACCESS_ALLOW_HTTP:-false}"
       StockAccess__OperatorPassword: "${STOCK_OPERATOR_PASSWORD:-}"
       StockAccess__PickerPassword: "${STOCK_PICKER_PASSWORD:-}"
+      StockAccess__AccountsJson: "${STOCK_ACCOUNTS_JSON:-}"
       StockAccess__TrustedProxy: "${STOCK_TRUSTED_PROXY:-}"
       StockAccess__KeyPath: /app/keyring
     volumes:

@@ -37,7 +37,8 @@
     </section>
     <section id="demo-controls" class="demo-controls" hidden aria-label="Configurações da demonstração">
       <p>Seus dados ficam neste navegador. A expedição assíncrona é simulada.</p>
-      <div><button class="secondary" id="pause-broker">Pausar expedição</button>
+      <div><button class="primary" id="stock-race" type="button">Simular disputa pelas caixas</button>
+      <button class="secondary" id="pause-broker">Pausar expedição</button>
       <button class="secondary" id="reset-demo">Restaurar dados iniciais</button></div>
     </section>
     <section class="metrics" aria-label="Indicadores da operação">
@@ -96,6 +97,12 @@
     <footer>Projeto de portfólio · ASP.NET Core, SQL Server e RabbitMQ</footer>
   </main>
 
+  <dialog id="race-result" aria-labelledby="race-title">
+    <div class="dialog-head"><h2 id="race-title">Disputa pelas últimas caixas</h2><button class="secondary" type="button" data-close aria-label="Fechar">×</button></div>
+    <p id="race-summary" role="status"></p>
+    <ul id="race-orders"></ul>
+  </dialog>
+
   <dialog id="new-lot">
     <form id="lot-form">
       <div class="dialog-head"><h2>Cadastrar lote</h2><button class="secondary" type="button" data-close aria-label="Fechar">×</button></div>
@@ -128,7 +135,7 @@
     <div class="dialog-head"><h2>Histórico do lote</h2><button class="secondary" type="button" data-close aria-label="Fechar">×</button></div>
     <p id="history-info"></p>
     <div class="table-wrap">
-      <table><thead><tr><th>Movimento</th><th>Referência</th><th>Caixas</th><th>Data</th></tr></thead>
+      <table><thead><tr><th>Movimento</th><th>Referência</th><th>Caixas</th><th>Data</th><th>Responsável</th></tr></thead>
       <tbody id="history-rows"></tbody></table>
     </div>
   </dialog>

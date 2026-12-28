@@ -31,7 +31,8 @@ internal static class StockEndpoints
             .Produces(204).ProducesProblem(404).ProducesProblem(409);
     }
 
-    private static async Task<IResult> CreateLot(CreateLotRequest request, StockDb db, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> CreateLot(CreateLotRequest request, StockDb db, TimeProvider clock, HttpContext context,
+        CancellationToken ct)
     {
         var sku = request.Sku?.Trim().ToUpperInvariant();
         var product = request.Product?.Trim();
@@ -52,7 +53,7 @@ internal static class StockEndpoints
             Id = Guid.NewGuid(), Sku = sku, Product = product, Batch = batch, Tone = tone,
             Caliber = caliber, Location = location, TotalBoxes = request.Boxes, AvailableBoxes = request.Boxes,
             OpeningBoxes = request.Boxes,
-            CreatedAt = clock.GetUtcNow()
+            CreatedAt = clock.GetUtcNow(), CreatedBy = context.User.Identity?.Name
         };
         db.Add(lot);
         try
@@ -143,9 +144,10 @@ internal static class StockEndpoints
             : Problem(404, "Reserva não encontrada.");
 
     private static async Task<IResult> Reserve([FromHeader(Name = "Idempotency-Key")] Guid? key,
-        ReserveRequest request, ReservationService service, ILogger<ReservationService> logger, CancellationToken ct)
+        ReserveRequest request, ReservationService service, ILogger<ReservationService> logger,
+        HttpContext context, CancellationToken ct)
     {
-        var result = await service.ReserveAsync(key.GetValueOrDefault(), request, ct);
+        var result = await service.ReserveAsync(key.GetValueOrDefault(), request, ct, context.User.Identity?.Name);
         if (result.Outcome == ReserveOutcome.Created)
             logger.LogInformation("Reserva {ReservationId} criada para o lote {LotId}", key, request.LotId);
 
@@ -161,13 +163,14 @@ internal static class StockEndpoints
         };
     }
 
-    private static async Task<IResult> Collect(Guid id, StockDb db, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> Collect(Guid id, StockDb db, TimeProvider clock, HttpContext context, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
+        var actor = context.User.Identity?.Name;
         var updated = await db.Reservations
             .Where(r => r.Id == id && r.CollectedAt == null && r.CancelledAt == null &&
                 db.PickingTasks.Any(task => task.Id == id))
-            .ExecuteUpdateAsync(set => set.SetProperty(r => r.CollectedAt, now), ct);
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.CollectedAt, now).SetProperty(r => r.CollectedBy, actor), ct);
 
         if (updated == 1)
             return Results.NoContent();
@@ -183,13 +186,14 @@ internal static class StockEndpoints
                 : "A expedição ainda não recebeu a tarefa de separação.");
     }
 
-    private static async Task<IResult> Cancel(Guid id, StockDb db, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> Cancel(Guid id, StockDb db, TimeProvider clock, HttpContext context, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var now = clock.GetUtcNow();
+        var actor = context.User.Identity?.Name;
         var updated = await db.Reservations
             .Where(r => r.Id == id && r.CollectedAt == null && r.CancelledAt == null)
-            .ExecuteUpdateAsync(set => set.SetProperty(r => r.CancelledAt, now), ct);
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.CancelledAt, now).SetProperty(r => r.CancelledBy, actor), ct);
 
         var reservation = await db.Reservations.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct);
         if (reservation is null)

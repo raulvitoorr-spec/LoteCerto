@@ -18,6 +18,7 @@ A demonstração abre sem login ou instalação. Cada visitante tem um estoque f
 4. Na **Expedição**, pesquise `OBRA-142` e confirme a separação. O saldo foi debitado quando a reserva foi registrada.
 5. Faça outra reserva e cancele antes da separação. O saldo retorna ao mesmo lote. Cancelamentos repetidos devolvem as caixas uma vez.
 6. No link público, pause a expedição, registre a reserva e observe a fila. Retome a expedição para liberar a tarefa. Use **Restaurar dados iniciais** para recomeçar a demo no seu navegador.
+7. Use **Simular disputa pelas caixas**. O painel cadastra um lote separado com seis caixas e dispara duas reservas concorrentes. O resultado mostra qual pedido conseguiu reservar e quanto sobrou.
 
 ## Versão Docker
 
@@ -45,14 +46,15 @@ Copie `.env.example` para `.env`, altere as credenciais locais do SQL Server e d
 | Configuração | Valor |
 | --- | --- |
 | `STOCK_ACCESS_ENABLED` | `true` |
-| `STOCK_OPERATOR_PASSWORD` | Senha do perfil `estoque`, 12 a 128 caracteres |
-| `STOCK_PICKER_PASSWORD` | Senha diferente para o perfil `expedicao`, 12 a 128 caracteres |
+| `STOCK_ACCOUNTS_JSON` | Contas individuais com nome, perfil e hash de senha |
+| `STOCK_OPERATOR_PASSWORD` | Senha do login local `estoque`, se a lista de contas individuais estiver vazia |
+| `STOCK_PICKER_PASSWORD` | Senha do login local `expedicao`, se a lista de contas individuais estiver vazia |
 | `STOCK_ACCESS_ALLOW_HTTP` | `true` somente para laboratório em loopback |
 | `STOCK_TRUSTED_PROXY` | IP do proxy reverso autorizado a informar HTTPS |
 
-O perfil `estoque` pode cadastrar, receber, reservar, cancelar e confirmar a separação. O perfil `expedicao` consulta os lotes, acompanha reservas e confirma separações. A API usa cookies HTTP-only, proteção antifalsificação em POST e limite de tentativas de login. O volume `session-keys` preserva as chaves de sessão entre recriações da API.
+O perfil `estoque` pode cadastrar, receber, reservar, cancelar e confirmar a separação. O perfil `expedicao` consulta os lotes, acompanha reservas e confirma separações. O histórico registra a conta que executou cada movimentação autenticada. A API usa cookies HTTP-only, proteção antifalsificação em POST e limite de tentativas de login. O volume `session-keys` preserva as chaves de sessão entre recriações da API. A remoção de uma conta individual ou a troca de seu hash ou perfil invalida suas sessões após reaplicar a configuração.
 
-O Compose fornece um ambiente local de demonstração e piloto. Uma implantação empresarial precisa de TLS no proxy, credenciais e volumes administrados, backup e restauração validados, monitoramento e política de acesso adequada à empresa. O modo atual fornece dois perfis configurados, sem cadastro individual ou SSO. O catálogo inicial é fictício. A arquitetura usa um banco e um nó RabbitMQ. Integração com ERP e alta disponibilidade dependem da infraestrutura de destino.
+O Compose fornece um ambiente local de demonstração e piloto. O [guia de operação](docs/operacao.md) cobre contas individuais, backup verificado, recuperação e atualização. Uma implantação empresarial precisa de TLS, agendamento de backups, monitoramento e política de acesso da empresa. O catálogo inicial é fictício. A arquitetura usa um banco e um nó RabbitMQ. SSO, integração com ERP e alta disponibilidade dependem da infraestrutura de destino.
 
 ## Arquitetura
 
@@ -95,6 +97,7 @@ O [GitHub Actions](https://github.com/raulvitoorr-spec/LoteCerto/actions) compil
 
 - **Stack real.** Filtros, cadastro, entrada e replay, histórico, reserva, separação e cancelamento, disputa das últimas caixas, queda do RabbitMQ e DLQ. A suíte de acesso verifica login, rejeição de senha inválida, CSRF, permissões e encerramento da sessão.
 - **Navegador.** Cadastro, entrada, separação, cancelamento, filtros, persistência após recarga, atraso simulado de expedição, concorrência entre abas do mesmo visitante, isolamento entre visitantes e layout móvel. Na stack real, um teste conecta os dois perfis ao painel, reserva com a conta de estoque e confirma a separação com a conta de expedição.
+- **Carga e operação.** Dezesseis clientes simultâneos tentam realizar 32 reservas para um saldo de 16 caixas. A validação exige 16 reservas, 16 conflitos, saldo final zero e entrega dos pedidos aceitos à expedição. O Actions guarda o relatório de latência. A suíte também gera um backup com checksum, restaura uma cópia em um banco novo, roda `DBCC CHECKDB` e compara os totais com a origem.
 
 Para executar localmente em uma stack de teste descartável, com SDK .NET, Python 3 e Docker:
 
@@ -106,6 +109,7 @@ $env:RABBIT_UI_PORT = "15682"
 $env:BASE_URL = "http://127.0.0.1:18080"
 docker compose up -d --build
 python -B -m unittest discover -s tests/e2e -v
+python -B -m unittest discover -s tests/ops -v
 docker compose down -v
 ```
 

@@ -13,6 +13,7 @@ public sealed class StockLot
     public int AvailableBoxes { get; set; }
     public int? OpeningBoxes { get; set; }
     public DateTimeOffset? CreatedAt { get; init; }
+    public string? CreatedBy { get; init; }
 }
 
 public sealed class StockReceipt
@@ -22,6 +23,7 @@ public sealed class StockReceipt
     public int Boxes { get; init; }
     public required string Reference { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
+    public string? ReceivedBy { get; init; }
 }
 
 public sealed class Reservation
@@ -31,8 +33,11 @@ public sealed class Reservation
     public required string OrderNumber { get; init; }
     public int Boxes { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
+    public string? ReservedBy { get; init; }
     public DateTimeOffset? CollectedAt { get; set; }
+    public string? CollectedBy { get; set; }
     public DateTimeOffset? CancelledAt { get; set; }
+    public string? CancelledBy { get; set; }
 }
 
 public sealed class OutboxMessage

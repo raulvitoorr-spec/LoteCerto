@@ -81,6 +81,7 @@ test("cadastro, entrada, histórico e persistência após recarga", async t => {
   await lot.getByText("17 de 17", { exact: true }).waitFor();
   await button(lot, "Histórico").click();
   await page.getByText("NF-101", { exact: true }).waitFor();
+  await page.locator("#history-rows tr").filter({ hasText: "NF-101" }).getByText("Visitante").waitFor();
   await page.getByText("Saldo inicial", { exact: true }).waitFor();
 });
 
@@ -139,5 +140,17 @@ test("painel funcional em tela móvel", async t => {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await button(page, "Novo lote").click();
   await page.getByRole("heading", { name: "Cadastrar lote" }).waitFor();
+});
+
+test("a disputa em um clique mostra as duas respostas e o saldo final", async t => {
+  const page = await open(t);
+  await button(page, "Simular disputa pelas caixas").click();
+  const modal = page.getByRole("dialog", { name: "Disputa pelas últimas caixas" });
+  await modal.getByText(/1 de 2 pedidos conseguiram reservar/).waitFor();
+  await modal.getByText(/Reserva registrada/).waitFor();
+  await modal.getByText(/não tem caixas suficientes/).waitFor();
+  assert.match(await modal.innerText(), /Saldo final: 0/);
+  await button(modal, "Fechar").click();
+  await stock(page, "DISPUTA-").getByText("0 de 6").waitFor();
 });
 

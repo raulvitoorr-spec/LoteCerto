@@ -3,9 +3,24 @@ using System.Net;
 using LoteCerto.Core;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+
+if (args is ["--hash-password"])
+{
+    if (!Console.IsInputRedirected)
+        Console.Error.Write("Digite a senha (entrada oculta): ");
+    var password = Console.IsInputRedirected ? Console.ReadLine() : ReadHiddenPassword();
+    if (password is null or { Length: < 12 or > 128 })
+    {
+        Console.Error.WriteLine("Use uma senha de 12 a 128 caracteres.");
+        return 1;
+    }
+    Console.WriteLine(new PasswordHasher<string>().HashPassword("", password));
+    return 0;
+}
 
 if (args is ["--check-live"])
 {
@@ -106,6 +121,24 @@ app.MapAccessEndpoints(access);
 app.MapStockEndpoints();
 await app.RunAsync();
 return 0;
+
+static string ReadHiddenPassword()
+{
+    var password = new System.Text.StringBuilder();
+    while (true)
+    {
+        var key = Console.ReadKey(intercept: true);
+        if (key.Key == ConsoleKey.Enter)
+        {
+            Console.Error.WriteLine();
+            return password.ToString();
+        }
+        if (key.Key == ConsoleKey.Backspace && password.Length > 0)
+            password.Length--;
+        if (!char.IsControl(key.KeyChar) && password.Length < 129)
+            password.Append(key.KeyChar);
+    }
+}
 
 internal sealed class SqlHealth(IServiceScopeFactory scopes) : IHealthCheck
 {

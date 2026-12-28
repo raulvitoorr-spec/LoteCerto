@@ -7,7 +7,7 @@ public sealed class ReservationService(StockDb db, TimeProvider clock)
 {
     public static string? NormalizeOrder(string? input) => input?.Trim().ToUpperInvariant();
 
-    public async Task<ReserveResult> ReserveAsync(Guid key, ReserveRequest request, CancellationToken ct)
+    public async Task<ReserveResult> ReserveAsync(Guid key, ReserveRequest request, CancellationToken ct, string? actor = null)
     {
         var order = NormalizeOrder(request.OrderNumber);
         if (key == Guid.Empty || request.LotId == Guid.Empty || request.Boxes < 1 ||
@@ -39,7 +39,8 @@ public sealed class ReservationService(StockDb db, TimeProvider clock)
         var now = clock.GetUtcNow();
         var reservation = new Reservation
         {
-            Id = key, LotId = request.LotId, OrderNumber = order, Boxes = request.Boxes, CreatedAt = now
+            Id = key, LotId = request.LotId, OrderNumber = order, Boxes = request.Boxes, CreatedAt = now,
+            ReservedBy = actor
         };
         var message = new ReservationCreated(key, request.LotId, order, request.Boxes);
         db.Add(reservation);

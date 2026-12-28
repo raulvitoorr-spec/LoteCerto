@@ -19,6 +19,16 @@ jobs:
       - run: docker compose config --quiet
       - run: docker compose up -d --build
       - run: python3 -m unittest discover -s tests/e2e -v
+      - name: Testar carga e restaurar um backup do SQL Server
+        env:
+          LOAD_REPORT: TestResults/load.json
+        run: |
+          mkdir -p TestResults
+          python3 -m unittest discover -s tests/ops -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-carga-lotecerto
+          path: TestResults/load.json
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -32,7 +42,11 @@ jobs:
           STOCK_ACCESS_ALLOW_HTTP: "true"
           STOCK_OPERATOR_PASSWORD: test-only-estoque-2026
           STOCK_PICKER_PASSWORD: test-only-expedicao-2026
+          STOCK_OPERATOR_USER: ana.estoque
+          STOCK_PICKER_USER: leo.expedicao
+          TEST_RECONFIGURE_ACCOUNTS: "1"
         run: |
+          export STOCK_ACCOUNTS_JSON="$(python3 tests/access/accounts.py)"
           docker compose up -d --no-deps --force-recreate api
           python3 -m unittest discover -s tests/access -v
           node --test tests/browser/server.cjs

@@ -321,26 +321,26 @@ let historySequence = 0;
 async function showHistory(lot) {
   const sequence = ++historySequence;
   get("history-info").textContent = lot.product + " · " + lot.batch;
-  get("history-rows").replaceChildren(emptyRow(4, "Carregando…"));
+  get("history-rows").replaceChildren(emptyRow(5, "Carregando…"));
   get("history").showModal();
   try {
     const history = await api("/lots/" + lot.id + "/history");
     if (sequence !== historySequence) return;
     const movements = history.movements.map(change => historyRow(
       movementLabels[change.kind], change.reference,
-      change.boxes ? (change.boxes > 0 ? "+" : "") + integer.format(change.boxes) : "—", change.at));
+      change.boxes ? (change.boxes > 0 ? "+" : "") + integer.format(change.boxes) : "—", change.at, change.actor));
     if (movements.length < 50) movements.push(historyRow(
-      "Saldo inicial", lot.batch, "+" + integer.format(history.openingBoxes), history.openedAt));
+      "Saldo inicial", lot.batch, "+" + integer.format(history.openingBoxes), history.openedAt, history.openedBy));
     get("history-rows").replaceChildren(...movements);
   } catch (error) {
-    if (sequence === historySequence) get("history-rows").replaceChildren(emptyRow(4, error.message));
+    if (sequence === historySequence) get("history-rows").replaceChildren(emptyRow(5, error.message));
   }
 }
 
-function historyRow(label, reference, amount, at) {
+function historyRow(label, reference, amount, at, actor) {
   const row = element("tr");
   row.append(element("td", label), element("td", reference), element("td", amount),
-    element("td", at ? dateTime.format(new Date(at)) : "—"));
+    element("td", at ? dateTime.format(new Date(at)) : "—"), element("td", actor || "—"));
   return row;
 }
 
@@ -367,12 +367,13 @@ async function start() {
   try {
     session = await api("/session");
     const signedOut = session.required && !session.user;
-    canManage = !session.required || session.user === "estoque";
+    canManage = !session.required || session.role === "estoque";
     get("login-panel").hidden = !signedOut;
     get("workspace").hidden = signedOut;
     get("create-lot").hidden = !canManage;
     get("logout").hidden = !session.user;
-    if (session.user) get("environment-label").textContent = session.user === "estoque" ? "Perfil de estoque" : "Perfil de expedição";
+    if (session.user) get("environment-label").textContent =
+      session.user + " · " + (session.role === "estoque" ? "Estoque" : "Expedição");
     if (demo) {
       get("environment-label").textContent = "Demonstração no navegador";
       get("demo-controls").hidden = false;
@@ -448,6 +449,27 @@ get("reset-demo").addEventListener("click", async () => {
     await refresh();
   } catch (error) {
     showOperation(error.message, true);
+  }
+});
+
+get("stock-race").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const result = await demo.runStockRace();
+    filters.reset();
+    pickingFilters.reset();
+    const approved = result.orders.filter(order => order.accepted).length;
+    get("race-summary").textContent = approved + " de 2 pedidos conseguiram reservar as últimas " +
+      result.boxes + " caixas do lote " + result.batch + ". Saldo final: " + result.available + ".";
+    get("race-orders").replaceChildren(...result.orders.map(order =>
+      element("li", order.name + " · " + (order.accepted ? "Reserva registrada" : order.reason))));
+    get("race-result").showModal();
+    await refresh();
+  } catch (error) {
+    showOperation(error.message, true);
+  } finally {
+    button.disabled = false;
   }
 });
 

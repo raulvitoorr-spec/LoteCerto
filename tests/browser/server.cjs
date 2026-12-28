@@ -25,8 +25,8 @@ test("estoque e expedição completam o fluxo na API real pelo painel protegido"
     await page.getByRole("heading", { name: "Estoque cerâmico" }).waitFor();
   }
 
-  await login(stock, "estoque", process.env.STOCK_OPERATOR_PASSWORD);
-  await login(picking, "expedicao", process.env.STOCK_PICKER_PASSWORD);
+  await login(stock, process.env.STOCK_OPERATOR_USER || "estoque", process.env.STOCK_OPERATOR_PASSWORD);
+  await login(picking, process.env.STOCK_PICKER_USER || "expedicao", process.env.STOCK_PICKER_PASSWORD);
   await button(stock, "Novo lote").waitFor();
   assert.equal(await button(picking, "Novo lote").isVisible(), false);
   const lot = stock.locator("#stock tr").filter({ hasText: "LT-26041" });

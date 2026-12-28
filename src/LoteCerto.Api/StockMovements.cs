@@ -14,7 +14,7 @@ internal static class StockMovements
     }
 
     private static async Task<IResult> ReceiveAsync(Guid id, [FromHeader(Name = "Idempotency-Key")] Guid? key,
-        ReceiptRequest request, StockDb db, TimeProvider clock, CancellationToken ct)
+        ReceiptRequest request, StockDb db, TimeProvider clock, HttpContext context, CancellationToken ct)
     {
         var reference = request.Reference?.Trim().ToUpperInvariant();
         if (key is null || key == Guid.Empty || request.Boxes < 1 || reference is null or { Length: < 1 or > 40 })
@@ -44,7 +44,8 @@ internal static class StockMovements
 
         var receipt = new StockReceipt
         {
-            Id = key.Value, LotId = id, Boxes = request.Boxes, Reference = reference, CreatedAt = clock.GetUtcNow()
+            Id = key.Value, LotId = id, Boxes = request.Boxes, Reference = reference, CreatedAt = clock.GetUtcNow(),
+            ReceivedBy = context.User.Identity?.Name
         };
         db.Add(receipt);
         try
@@ -73,26 +74,26 @@ internal static class StockMovements
         var reservations = db.Reservations.AsNoTracking().Where(x => x.LotId == id);
         var history = await receipts.Select(x => new
             {
-                Kind = "receipt", Reference = x.Reference, Boxes = x.Boxes, At = x.CreatedAt, Id = x.Id
+                Kind = "receipt", Reference = x.Reference, Boxes = x.Boxes, At = x.CreatedAt, Id = x.Id, Actor = x.ReceivedBy
             })
             .Concat(reservations.Select(x => new
             {
-                Kind = "reserved", Reference = x.OrderNumber, Boxes = -x.Boxes, At = x.CreatedAt, Id = x.Id
+                Kind = "reserved", Reference = x.OrderNumber, Boxes = -x.Boxes, At = x.CreatedAt, Id = x.Id, Actor = x.ReservedBy
             }))
             .Concat(reservations.Where(x => x.CancelledAt != null).Select(x => new
             {
-                Kind = "cancelled", Reference = x.OrderNumber, Boxes = x.Boxes, At = x.CancelledAt!.Value, Id = x.Id
+                Kind = "cancelled", Reference = x.OrderNumber, Boxes = x.Boxes, At = x.CancelledAt!.Value, Id = x.Id, Actor = x.CancelledBy
             }))
             .Concat(reservations.Where(x => x.CollectedAt != null).Select(x => new
             {
-                Kind = "collected", Reference = x.OrderNumber, Boxes = 0, At = x.CollectedAt!.Value, Id = x.Id
+                Kind = "collected", Reference = x.OrderNumber, Boxes = 0, At = x.CollectedAt!.Value, Id = x.Id, Actor = x.CollectedBy
             }))
             .OrderByDescending(x => x.At).ThenByDescending(x => x.Id).ThenBy(x => x.Kind)
             .Take(50).ToListAsync(ct);
         return Results.Ok(new
         {
-            openingBoxes = lot.OpeningBoxes ?? lot.TotalBoxes, openedAt = lot.CreatedAt,
-            movements = history.Select(x => new { x.Kind, x.Reference, x.Boxes, x.At })
+            openingBoxes = lot.OpeningBoxes ?? lot.TotalBoxes, openedAt = lot.CreatedAt, openedBy = lot.CreatedBy,
+            movements = history.Select(x => new { x.Kind, x.Reference, x.Boxes, x.At, x.Actor })
         });
     }
 

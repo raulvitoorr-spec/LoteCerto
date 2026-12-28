@@ -60,19 +60,23 @@ class ProtectedAccess(unittest.TestCase):
     def test_authentication_permissions_csrf_and_logout(self):
         operator_password = os.environ["STOCK_OPERATOR_PASSWORD"]
         picker_password = os.environ["STOCK_PICKER_PASSWORD"]
+        operator_user = os.getenv("STOCK_OPERATOR_USER", "estoque")
+        picker_user = os.getenv("STOCK_PICKER_USER", "expedicao")
         operator = Client()
         picker = Client()
         self.wait_for(lambda: operator.call("/health/ready")[0] == 200)
         self.assertEqual(401, operator.call("/api/lots")[0])
         self.assertIsNone(operator.session()["user"])
         self.assertEqual(400, operator.call("/api/session/login", "POST", {
-            "account": "estoque", "password": operator_password
+            "account": operator_user, "password": operator_password
         }, csrf=False)[0])
-        self.assertEqual(401, operator.login("estoque", "senha-invalida"))
-        self.assertEqual(204, operator.login("estoque", operator_password))
-        self.assertEqual("estoque", operator.session()["user"])
-        self.assertEqual(204, picker.login("expedicao", picker_password))
-        self.assertEqual("expedicao", picker.session()["user"])
+        self.assertEqual(401, operator.login(operator_user, "senha-invalida"))
+        self.assertEqual(204, operator.login(operator_user, operator_password))
+        self.assertEqual(operator_user, operator.session()["user"])
+        self.assertEqual("estoque", operator.session()["role"])
+        self.assertEqual(204, picker.login(picker_user, picker_password))
+        self.assertEqual(picker_user, picker.session()["user"])
+        self.assertEqual("expedicao", picker.session()["role"])
 
         new_lot = {"sku": "ACL-60", "batch": "ACL-" + uuid4().hex[:8],
                    "product": "Lote protegido", "tone": "T01", "caliber": "C01",
@@ -82,6 +86,8 @@ class ProtectedAccess(unittest.TestCase):
         status, lot = operator.call("/api/lots", "POST", new_lot)
         self.assertEqual(201, status, lot)
         self.assertEqual(200, picker.call(f"/api/lots/{lot['id']}")[0])
+        receipt = f"/api/lots/{lot['id']}/receipts"
+        self.assertEqual(201, operator.call(receipt, "POST", {"reference": "NF-ACL", "boxes": 3}, str(uuid4()))[0])
 
         key = str(uuid4())
         self.assertEqual(201, operator.call("/api/reservations", "POST", {
@@ -92,6 +98,16 @@ class ProtectedAccess(unittest.TestCase):
         self.assertEqual(403, picker.call(reservation + "/cancel", "POST")[0])
         self.assertEqual(204, picker.call(reservation + "/collect", "POST")[0])
         self.assertEqual("collected", operator.call(reservation)[1]["status"])
+        cancel_key = str(uuid4())
+        self.assertEqual(201, operator.call("/api/reservations", "POST", {
+            "lotId": lot["id"], "orderNumber": "ACL-CANCELA", "boxes": 1
+        }, cancel_key)[0])
+        self.assertEqual(204, operator.call(f"/api/reservations/{cancel_key}/cancel", "POST")[0])
+        history = operator.call(f"/api/lots/{lot['id']}/history")[1]
+        self.assertEqual(operator_user, history["openedBy"])
+        self.assertEqual({"receipt": operator_user, "reserved": operator_user,
+                          "collected": picker_user, "cancelled": operator_user},
+                         {movement["kind"]: movement["actor"] for movement in history["movements"]})
         self.assertEqual(204, picker.call("/api/session/logout", "POST")[0])
         self.assertEqual(401, picker.call(reservation)[0])
 

@@ -80,7 +80,7 @@
     }
     if (stock.lots.some(lot => lot.sku === sku && lot.batch === batch)) fail("Já existe um lote com essa referência e esse número.");
     const lot = { id: crypto.randomUUID(), sku, batch, tone, caliber, product, location,
-      openingBoxes: body.boxes, totalBoxes: body.boxes, availableBoxes: body.boxes, createdAt: now() };
+      openingBoxes: body.boxes, totalBoxes: body.boxes, availableBoxes: body.boxes, createdAt: now(), createdBy: "Visitante" };
     stock.lots.push(lot);
     return lot;
   }
@@ -159,14 +159,14 @@
 
   function history(stock, lot) {
     const movements = stock.receipts.filter(receipt => receipt.lotId === lot.id)
-      .map(receipt => ({ kind: "receipt", reference: receipt.reference, boxes: receipt.boxes, at: receipt.createdAt }));
+      .map(receipt => ({ kind: "receipt", reference: receipt.reference, boxes: receipt.boxes, at: receipt.createdAt, actor: "Visitante" }));
     for (const order of stock.reservations.filter(order => order.lotId === lot.id)) {
-      movements.push({ kind: "reserved", reference: order.orderNumber, boxes: -order.boxes, at: order.createdAt });
-      if (order.cancelledAt) movements.push({ kind: "cancelled", reference: order.orderNumber, boxes: order.boxes, at: order.cancelledAt });
-      if (order.collectedAt) movements.push({ kind: "collected", reference: order.orderNumber, boxes: 0, at: order.collectedAt });
+      movements.push({ kind: "reserved", reference: order.orderNumber, boxes: -order.boxes, at: order.createdAt, actor: "Visitante" });
+      if (order.cancelledAt) movements.push({ kind: "cancelled", reference: order.orderNumber, boxes: order.boxes, at: order.cancelledAt, actor: "Visitante" });
+      if (order.collectedAt) movements.push({ kind: "collected", reference: order.orderNumber, boxes: 0, at: order.collectedAt, actor: "Visitante" });
     }
     movements.sort((a, b) => b.at.localeCompare(a.at));
-    return { movements: movements.slice(0, 50), openingBoxes: lot.openingBoxes, openedAt: lot.createdAt };
+    return { movements: movements.slice(0, 50), openingBoxes: lot.openingBoxes, openedAt: lot.createdAt, openedBy: lot.createdBy };
   }
 
   function listLots(stock, query) {
@@ -217,10 +217,31 @@
     });
   }
 
+  async function runStockRace() {
+    const tag = crypto.randomUUID().slice(0, 8).toUpperCase();
+    const boxes = 6;
+    const lot = await change(stock => createLot(stock, {
+      sku: "DEMO-9090", batch: "DISPUTA-" + tag, product: "Lote para teste de concorrência",
+      tone: "T01", caliber: "C01", location: "DEMO", boxes
+    }));
+    const names = ["OBRA-A-" + tag, "OBRA-B-" + tag];
+    const orders = await Promise.all(names.map(async name => {
+      try {
+        await change(stock => reserve(stock, { lotId: lot.id, orderNumber: name, boxes }, crypto.randomUUID()));
+        return { name, accepted: true };
+      } catch (error) {
+        return { name, accepted: false, reason: error.message };
+      }
+    }));
+    const current = await change(stock => getLot(stock, lot.id));
+    return { orders, boxes, batch: lot.batch, available: current.availableBoxes };
+  }
+
   window.loteCertoDemo = Object.freeze({
     request,
     isPaused: () => change(stock => stock.paused),
     setPaused: paused => change(stock => { stock.paused = paused; }),
+    runStockRace,
     reset: () => change(stock => Object.assign(stock, newWorkspace()))
   });
 })();

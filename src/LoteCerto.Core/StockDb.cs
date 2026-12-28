@@ -23,6 +23,7 @@ public sealed class StockDb(DbContextOptions<StockDb> options) : DbContext(optio
             lot.Property(x => x.Tone).HasMaxLength(16);
             lot.Property(x => x.Caliber).HasMaxLength(16);
             lot.Property(x => x.Location).HasMaxLength(32);
+            lot.Property(x => x.CreatedBy).HasMaxLength(30);
             lot.HasIndex(x => new { x.Sku, x.Batch }).IsUnique();
             lot.HasIndex(x => new { x.Sku, x.Tone, x.Caliber });
             lot.HasData(DemoLots.All);
@@ -33,6 +34,9 @@ public sealed class StockDb(DbContextOptions<StockDb> options) : DbContext(optio
                 table.HasCheckConstraint("CK_Reservations_Boxes", "[Boxes] > 0"));
             reservation.Property(x => x.Id).ValueGeneratedNever();
             reservation.Property(x => x.OrderNumber).HasMaxLength(40);
+            reservation.Property(x => x.ReservedBy).HasMaxLength(30);
+            reservation.Property(x => x.CollectedBy).HasMaxLength(30);
+            reservation.Property(x => x.CancelledBy).HasMaxLength(30);
             reservation.HasOne<StockLot>().WithMany().HasForeignKey(x => x.LotId);
             reservation.HasIndex(x => new { x.CreatedAt, x.Id }).IsDescending();
         });
@@ -54,6 +58,7 @@ public sealed class StockDb(DbContextOptions<StockDb> options) : DbContext(optio
             receipt.ToTable("Receipts", table => table.HasCheckConstraint("CK_Receipts_Boxes", "[Boxes] > 0"));
             receipt.Property(x => x.Id).ValueGeneratedNever();
             receipt.Property(x => x.Reference).HasMaxLength(40);
+            receipt.Property(x => x.ReceivedBy).HasMaxLength(30);
             receipt.HasOne<StockLot>().WithMany().HasForeignKey(x => x.LotId);
             receipt.HasIndex(x => new { x.LotId, x.CreatedAt });
         });

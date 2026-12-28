@@ -7,3 +7,4 @@ TestResults/
 __pycache__/
 dist-demo/
 node_modules/
+*.bak
