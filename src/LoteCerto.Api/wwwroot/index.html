@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#252b26">
+  <title>LoteCerto · Estoque e expedição</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="shell top-inner">
+      <a class="brand" href="/" aria-label="LoteCerto, início"><span class="mark" aria-hidden="true"></span>LoteCerto</a>
+      <nav aria-label="Navegação"><a href="#lotes">Lotes</a><a href="#expedicao">Expedição</a><a href="/swagger/">API ↗</a></nav>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="intro">
+      <div>
+        <h1>Estoque cerâmico</h1>
+        <p>Encontre o lote compatível com o pedido e acompanhe a separação.</p>
+      </div>
+      <span class="demo"><i aria-hidden="true"></i> Dados de demonstração</span>
+    </section>
+    <section class="metrics" aria-label="Indicadores da operação">
+      <div><span>Lotes cadastrados</span><strong id="metric-lots">—</strong></div>
+      <div><span>Caixas disponíveis</span><strong id="metric-available">—</strong></div>
+      <div><span>Eventos a publicar</span><strong id="metric-pending">—</strong></div>
+      <div><span>Pedidos a separar</span><strong id="metric-picking">—</strong></div>
+    </section>
+
+    <section class="panel" id="lotes">
+      <div class="section-head"><div><h2>Lotes de revestimento</h2><p>Consulte a etiqueta da caixa para conferir a tonalidade e o calibre.</p></div></div>
+      <form id="filters" class="filters">
+        <label>Referência<input name="sku" placeholder="URB-9090" maxlength="32"></label>
+        <label>Tonalidade<input name="tone" placeholder="T02" maxlength="16"></label>
+        <label>Calibre<input name="caliber" placeholder="C04" maxlength="16"></label>
+        <button class="primary" type="submit">Buscar lotes</button>
+        <button class="secondary" type="reset">Limpar</button>
+      </form>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Referência</th><th>Lote</th><th>Tonalidade</th><th>Calibre</th><th>Endereço</th><th>Saldo em caixas</th><th><span class="sr-only">Ações</span></th></tr></thead>
+          <tbody id="stock"><tr><td colspan="7">Carregando…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="pager" id="pager" hidden><button id="previous" class="secondary">Anterior</button><span id="page"></span><button id="next" class="secondary">Próxima</button></div>
+    </section>
+
+    <section class="panel" id="expedicao">
+      <div class="section-head"><div><h2>Expedição</h2><p>Últimas 30 reservas e andamento da separação.</p></div>
+        <button class="secondary" id="refresh">Atualizar</button>
+      </div>
+      <p class="operation" id="operation" role="status" hidden></p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Pedido</th><th>Lote</th><th>Caixas</th><th>Endereço</th><th>Status</th><th><span class="sr-only">Ações</span></th></tr></thead>
+          <tbody id="picking"><tr><td colspan="6">Carregando…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+    <footer>Projeto de portfólio · ASP.NET Core, SQL Server e RabbitMQ</footer>
+  </main>
+
+  <dialog id="reserve">
+    <form id="reserve-form">
+      <div class="dialog-head"><h2>Reservar caixas</h2><button class="secondary" type="button" id="close" aria-label="Fechar">×</button></div>
+      <p id="lot-info"></p>
+      <label>Número do pedido<input name="orderNumber" required placeholder="OBRA-142" maxlength="40"></label>
+      <label>Quantidade de caixas<input name="boxes" type="number" required min="1" value="1"></label>
+      <p id="reserve-error" role="alert" hidden></p>
+      <button class="primary" type="submit">Confirmar reserva</button>
+    </form>
+  </dialog>
+</body>
+</html>

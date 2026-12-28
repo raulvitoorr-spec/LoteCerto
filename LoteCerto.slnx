@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/LoteCerto.Api/LoteCerto.Api.csproj" />
+  <Project Path="src/LoteCerto.Core/LoteCerto.Core.csproj" />
+  <Project Path="src/LoteCerto.Worker/LoteCerto.Worker.csproj" />
+  <Project Path="tests/LoteCerto.Tests/LoteCerto.Tests.csproj" />
+</Solution>
